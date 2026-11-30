@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.build-venv/
+build/
+dist/
+*.spec
+pulse_calibration.json
+pulse_poses.json
+pulse_mappings.json
+pulse_starters_added.json
+PULSE_Control_Data/
+.DS_Store
