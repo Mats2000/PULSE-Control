@@ -23,7 +23,9 @@ from poses import BUTTON_OPTIONS, PoseTracker, summarize_training, validate_pose
 
 SERVICE = "b7cf0001-734f-4e32-8934-a6874ee1ba02"
 CHARACTERISTIC = "b7cf0002-734f-4e32-8934-a6874ee1ba02"
+BATTERY_CHARACTERISTIC = "b7cf0003-734f-4e32-8934-a6874ee1ba02"
 PACKET = struct.Struct("<BBHhhhhhhhh")
+BATTERY_PACKET = struct.Struct("<HB")
 INK, LIGHT, MUTED, LINE = "#171d3a", "#e6e9f6", "#9ca3c6", "#414968"
 SURFACE, INPUT, BLUE, PINK = "#202944", "#283451", "#94abf9", "#ff00ff"
 
@@ -91,6 +93,17 @@ def decode(data):
             "button": bool(flags & 1), "imu": bool(flags & 2), "seq": sequence,
             "accel": (ax / 1000, ay / 1000, az / 1000),
             "gyro": (gx / 10, gy / 10, gz / 10)}
+
+
+def decode_battery(data):
+    if len(data) != BATTERY_PACKET.size:
+        raise ValueError("Invalid battery data")
+    mv, percent = BATTERY_PACKET.unpack(data)
+    if percent == 255 and mv == 0:
+        return None
+    if not 2700 <= mv <= 4400 or percent > 100:
+        raise ValueError("Invalid battery data")
+    return mv, percent
 
 
 DEFAULT_RANGES = {
@@ -257,6 +270,12 @@ class GloveWorker:
             await self.client.connect(timeout=15)
             await self.client.start_notify(CHARACTERISTIC, self.notification)
             self.events.put(("connected", device.name or "PULSE Glove"))
+            try:
+                await self.client.start_notify(BATTERY_CHARACTERISTIC, self.battery_notification)
+                self.battery_notification(None, await self.client.read_gatt_char(BATTERY_CHARACTERISTIC))
+            except Exception:
+                # Older firmware has no battery characteristic; motion still works.
+                self.events.put(("battery", None))
         except Exception as e:
             self.events.put(("error", f"Connection failed: {e}"))
         finally:
@@ -289,6 +308,12 @@ class GloveWorker:
             self.events.put(("sample", decode(data)))
         except ValueError as e:
             self.events.put(("error", f"Invalid glove data: {e}"))
+
+    def battery_notification(self, _sender, data):
+        try:
+            self.events.put(("battery", decode_battery(data)))
+        except ValueError:
+            self.events.put(("battery", None))
 
     async def disconnect(self):
         self.auto_enabled = False
@@ -342,6 +367,7 @@ class PulseApp:
         self.pitch_text = tk.StringVar(value="—")
         self.button_text = tk.StringVar(value="RELEASED")
         self.status = tk.StringVar(value="Ready to scan")
+        self.battery_text = tk.StringVar(value="Battery: —")
         self.detail = tk.StringVar(value="Connect your glove to begin")
         self.mapping_notice = tk.StringVar(value="Edit the ranges, then press Apply. Output endpoints can be reversed.")
         self.mapping_file = settings_path("pulse_mappings.json")
@@ -457,7 +483,8 @@ class PulseApp:
         ttk.Button(c, text="Refresh list", command=lambda: self.worker.run(self.worker.scan())).grid(row=1, column=1, padx=3)
         ttk.Button(c, text="Connect glove", command=self.connect).grid(row=1, column=2, padx=3)
         ttk.Button(c, text="Disconnect", command=lambda: self.worker.run(self.worker.disconnect())).grid(row=1, column=3, padx=3)
-        ttk.Label(c, textvariable=self.detail, style="Dim.TLabel").grid(row=2, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        ttk.Label(c, textvariable=self.detail, style="Dim.TLabel").grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(c, textvariable=self.battery_text, style="Dim.TLabel").grid(row=2, column=3, sticky="e", pady=(8, 0))
         c.columnconfigure(0, weight=1)
         metrics = self.card(main)
         ttk.Label(metrics, text="LIVE MOTION", style="Dim.TLabel").grid(row=0, column=0, sticky="w", columnspan=3)
@@ -1056,8 +1083,11 @@ class PulseApp:
                     self.connected = True
                     self.status.set("Connected")
                     self.detail.set(f"Receiving data from {value}")
+                elif kind == "battery":
+                    self.battery_text.set(f"Battery: ~{value[1]}%  ·  {value[0] / 1000:.2f} V" if value else "Battery: unavailable")
                 elif kind == "disconnected":
                     self.calibration_hold.reset()
+                    self.battery_text.set("Battery: —")
                     was_training = self.training_phase != "idle"
                     self.cancel_training()
                     if was_training:

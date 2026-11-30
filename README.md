@@ -33,6 +33,12 @@ The closest matching trained position becomes active when its button condition a
 
 The glove currently measures gravity-based roll and pitch. It cannot reliably distinguish yaw or track the hand's location, so different hand orientations can sometimes produce similar readings. Movement acceleration can also affect the estimate.
 
+## Battery estimate
+
+With the battery-enabled firmware, the app shows an approximate percentage and measured voltage for the attached single-cell LiPo. The glove sends a reading when the app connects and about every 10 seconds. The 180 mAh cell capacity does not determine the percentage: this is a voltage estimate, not a fuel gauge, and voltage may be elevated while charging. A runtime estimate requires measured current. The battery indicator shows unavailable when the firmware does not supply a valid reading. The battery must be connected to the XIAO battery pads for a meaningful reading; USB alone is not a reliable test for a battery.
+
+Firmware keeps the XIAO's `VBAT_ENABLE` low for safe voltage sensing, as recommended by Seeed. The custom characteristic (`b7cf0003-734f-4e32-8934-a6874ee1ba02`) is three bytes: little-endian uint16 millivolts followed by uint8 estimated percentage; 0 mV and 255 means unavailable. Existing firmware without that characteristic still connects for motion.
+
 ## Connect your music or visual software
 
 - **OSC:** enabled by default, sending to `127.0.0.1` on port `9000`. Set your receiving software to listen on the same port. Choose another host and port in PULSE if needed.
@@ -53,4 +59,4 @@ The firmware uses button wiring D6 to GND with the onboard pull-up. Bluetooth is
 
 ## Glove firmware
 
-The XIAO nRF52840 Sense Arduino sketch is in `firmware/PULSE_Glove/PULSE_Glove.ino`. It uses the Seeed nRF52 core, the onboard LSM6DS3 IMU and a momentary button from D6 to GND. The sketch broadcasts the PULSE BLE service and streams roll, pitch and button state.
+The XIAO nRF52840 Sense Arduino sketch is in `firmware/PULSE_Glove/PULSE_Glove.ino`. It uses the Seeed nRF52 core, the onboard LSM6DS3 IMU and a momentary button from D6 to GND. The sketch broadcasts the PULSE BLE service and streams roll, pitch, button state, and battery voltage.
