@@ -84,14 +84,14 @@ def trained_distance(pose, roll, pitch):
     return min(scores, default=math.inf)
 
 
-def matches(pose, roll, pitch, button, imu_ok=True):
+def matches(pose, roll, pitch, button, imu_ok=True, ignore_button=False):
     # Roll is circular: a captured interval around +180° also spans -180°.
     roll_matches = any(pose["roll_min"] <= roll + shift <= pose["roll_max"] for shift in (-360, 0, 360))
     orientation_matches = (trained_distance(pose, roll, pitch) < math.inf
                            if pose.get("examples") else
                            roll_matches and pose["pitch_min"] <= pitch <= pose["pitch_max"])
     return bool(imu_ok and orientation_matches and
-                (pose["button"] == "Any" or
+                (ignore_button or pose["button"] == "Any" or
                  (pose["button"] == "Pressed" and button) or
                  (pose["button"] == "Released" and not button)))
 
@@ -100,14 +100,14 @@ class PoseTracker:
     def __init__(self):
         self.active = set()
 
-    def update(self, poses, roll, pitch, button, imu_ok=True):
+    def update(self, poses, roll, pitch, button, imu_ok=True, ignore_button=False):
         # Trained poses compete: one hand can only be in one trained pose at a time.
         # Legacy manual angle rules retain their original ability to overlap.
-        manual = {p["id"] for p in poses if not p.get("examples") and matches(p, roll, pitch, button, imu_ok)}
-        trained = [p for p in poses if p.get("examples") and matches(p, roll, pitch, button, imu_ok)]
+        manual = {p["id"] for p in poses if not p.get("examples") and matches(p, roll, pitch, button, imu_ok, ignore_button)}
+        trained = [p for p in poses if p.get("examples") and matches(p, roll, pitch, button, imu_ok, ignore_button)]
         if trained:
             # Explicit button conditions beat "Any" in otherwise ambiguous cases.
-            specific = [p for p in trained if p["button"] != "Any"]
+            specific = [] if ignore_button else [p for p in trained if p["button"] != "Any"]
             candidates = specific or trained
             best = min(candidates, key=lambda p: trained_distance(p, roll, pitch))
             current = next((p for p in candidates if p["id"] in self.active), None)

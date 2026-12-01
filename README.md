@@ -13,23 +13,23 @@ python pulse_control.py
 
 On macOS, use `python3` if needed. Once dependencies are installed, `Start_PULSE_mac.command` and `Start_PULSE_windows.bat` are convenient launchers for the source version. Allow Bluetooth access if your operating system asks.
 
-Power the glove. PULSE searches for it automatically and retries after a disconnection. If more than one glove is found, select yours and choose **Connect glove**. Set the starting orientation as zero before teaching positions: hold the glove button for 3 seconds while holding your hand still, or select **Set current hand as zero** in the app. The glove must be connected and sending valid IMU data. Zero is saved. Positions are relative to that zero, so use the same starting pose and keep the glove mounted the same way when calibrating again.
+Power the glove. PULSE searches for it automatically and retries after a disconnection. If more than one glove is found, select yours and choose **Connect glove**. Set the starting orientation as zero before teaching positions: hold your hand still and select **Set current hand as zero** in the app. Once a physical button is connected, you can also hold it for 3 seconds. The glove must be connected and sending valid IMU data. Zero is saved. Positions are relative to that zero, so use the same starting pose and keep the glove mounted the same way when calibrating again.
 
 ## Starter positions
 
-The app adds six editable starter positions the first time it runs: Down, Left, Right, Up, Flat, and Palm flipped. They are approximate tilt angles relative to the saved zero (assumed to be flat, palm down), not measurements of your particular glove. Sensor mounting determines the actual axis directions, so test and retrain each position. Select one, click **Replace examples**, record the actual hand position a few times, then **Save position**. Each defaults to button **Pressed**, a unique OSC address, a unique MIDI note, and ±20° of accepted roll and pitch.
+The app adds six editable starter positions the first time it runs: Down, Left, Right, Up, Flat, and Palm flipped. They are approximate tilt angles relative to the saved zero (assumed to be flat, palm down), not measurements of your particular glove. Sensor mounting determines the actual axis directions, so test and retrain each position. Select one, click **Calibrate position**, and hold the hand position still during the countdown and recording. The app replaces the previous examples and saves that position automatically. You can use **Add example** to add more variations and **Save position** to keep them. Each has a unique OSC address, MIDI note, and ±20° of accepted roll and pitch. Button conditions are ignored by default, so the positions work without a physical button. When a button is wired, turn on **Button connected** to use each position’s saved Pressed, Released or Any condition.
 
 These use wrist tilt relative to gravity. Turning a flat hand to point north, east, south, or west without changing its tilt is yaw, which this firmware cannot reliably distinguish.
 
 ## Teach a hand position
 
-1. In **Hand positions**, choose **Record example** and move your hand into the pose during the countdown. Hold it still until the recording finishes.
-2. Record a few more examples of the same pose, varying your hand naturally. This helps the app recognize your comfortable range of motion.
-3. Name the position and choose whether the glove button must be **Pressed**, **Released**, or **Any**. The default is **Pressed**.
+1. In **Hand positions**, select the saved position (for example, Down), choose **Calibrate position**, and move your hand into that pose during the countdown. Hold still until recording finishes; the app saves it automatically.
+2. If useful, choose **Add example** to record more variations of the same pose, then select **Save position**. This helps the app recognize your comfortable range of motion.
+3. Name the position. With **Button connected** turned off, matching uses only orientation. Once a button is wired, turn it on and choose whether each position requires **Pressed**, **Released**, or **Any**.
 4. Choose a MIDI note and optionally an OSC address. If the address is blank, the app creates one from the position name. Select **Save position**.
-5. Select **New** and repeat for each position. Select an existing position to add examples or change its settings; save the changes.
+5. To make a new position, select **New**, record an example, name it, and save it. Select an existing position to calibrate it again, add examples, or change its settings.
 
-The closest matching trained position becomes active when its button condition also matches. **Accepted range** controls how far roll and pitch can each move from an example and still match (from ±5° to ±90°, in 5° steps). For example, ±20° accepts each axis within 20° of a recorded example. Teach distinct poses and choose a smaller range when they overlap. The app sends OSC `1` on entry and `0` on exit and a MIDI note-on / note-off. You can also use **Fine-tune angles** for manual ranges; choosing Done there replaces that position's recorded examples with the manual range. Older saved manual positions remain compatible.
+The closest matching trained position becomes active when its orientation matches. If **Button connected** is enabled, its button condition must also match. **Accepted range** controls how far roll and pitch can each move from an example and still match (from ±5° to ±90°, in 5° steps). For example, ±20° accepts each axis within 20° of a recorded example. Teach distinct poses and choose a smaller range when they overlap. The app sends OSC `1` on entry and `0` on exit and a MIDI note-on / note-off. You can also use **Fine-tune angles** for manual ranges; choosing Done there replaces that position's recorded examples with the manual range. Older saved manual positions remain compatible.
 
 The glove currently measures gravity-based roll and pitch. It cannot reliably distinguish yaw or track the hand's location, so different hand orientations can sometimes produce similar readings. Movement acceleration can also affect the estimate.
 

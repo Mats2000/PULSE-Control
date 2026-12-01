@@ -359,13 +359,24 @@ class PulseApp:
         self.osc_status = tk.StringVar(value="OSC → 127.0.0.1:9000")
         self.osc_enabled = tk.BooleanVar(value=True)
         self.midi_enabled = tk.BooleanVar(value=False)
+        self.preferences_file = settings_path("pulse_preferences.json")
+        button_connected = False
+        try:
+            if self.preferences_file.exists():
+                saved_preferences = json.loads(self.preferences_file.read_text(encoding="utf-8"))
+                button_connected = saved_preferences.get("button_connected") is True
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        self.button_connected = tk.BooleanVar(value=button_connected)
+        self.button_label = tk.StringVar(value="Button must be" if button_connected else "Button ignored (not connected)")
+        self.button_hint = tk.StringVar(value="Or hold glove button for 3 seconds" if button_connected else "Use the on-screen button to set zero")
         self.auto_midi = True
         self.selected_device = tk.StringVar()
         self.selected_midi = tk.StringVar()
         self.midi_status = tk.StringVar(value="MIDI is off")
         self.roll_text = tk.StringVar(value="—")
         self.pitch_text = tk.StringVar(value="—")
-        self.button_text = tk.StringVar(value="RELEASED")
+        self.button_text = tk.StringVar(value="RELEASED" if button_connected else "NOT CONNECTED")
         self.status = tk.StringVar(value="Ready to scan")
         self.battery_text = tk.StringVar(value="Battery: —")
         self.detail = tk.StringVar(value="Connect your glove to begin")
@@ -393,6 +404,8 @@ class PulseApp:
         self.training_samples = []
         self.training_phase = "idle"
         self.training_generation = 0
+        self.training_replaces = False
+        self.training_target = None
         self.pose_details_window = None
         self.pose_vars = {k: tk.StringVar(value=v) for k, v in {
             "name": "", "roll_min": "", "roll_max": "", "pitch_min": "", "pitch_max": "",
@@ -494,7 +507,8 @@ class PulseApp:
             ttk.Label(metrics, textvariable=var, style=style).grid(row=2, column=col, sticky="w", padx=(0, 35))
             metrics.columnconfigure(col, weight=1)
         ttk.Button(metrics, text="Set current hand as zero", command=self.zero).grid(row=3, column=0, sticky="w", pady=(10, 0))
-        ttk.Label(metrics, text="Or hold glove button for 3 seconds", style="Dim.TLabel").grid(row=3, column=1, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Label(metrics, textvariable=self.button_hint, style="Dim.TLabel").grid(row=3, column=1, sticky="w", pady=(10, 0))
+        ttk.Checkbutton(metrics, text="Button connected", variable=self.button_connected, command=self.change_button_connected).grid(row=3, column=2, sticky="w", pady=(10, 0))
         ttk.Label(metrics, textvariable=self.output_text["roll"], style="Dim.TLabel").grid(row=4, column=0, sticky="w", pady=(5, 0))
         ttk.Label(metrics, textvariable=self.output_text["pitch"], style="Dim.TLabel").grid(row=4, column=1, sticky="w", pady=(5, 0))
         ttk.Label(metrics, textvariable=self.pose_active_text, style="Dim.TLabel").grid(row=4, column=2, sticky="w", pady=(5, 0))
@@ -538,7 +552,7 @@ class PulseApp:
 
     def _build_positions(self, parent):
         ttk.Label(parent, text="YOUR POSITIONS", style="Dim.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 7))
-        ttk.Label(parent, text="1  Teach a position: hold your hand still and record examples", style="Card.TLabel").grid(row=0, column=1, columnspan=5, sticky="w", pady=(0, 7))
+        ttk.Label(parent, text="1  Select a position, then calibrate it to your hand", style="Card.TLabel").grid(row=0, column=1, columnspan=5, sticky="w", pady=(0, 7))
         self.pose_list = tk.Listbox(parent, height=7, width=22, bg=INPUT, fg=LIGHT,
                                     selectbackground="#495d80", selectforeground=LIGHT,
                                     highlightthickness=1, highlightbackground=LINE,
@@ -546,15 +560,17 @@ class PulseApp:
         self.pose_list.grid(row=1, column=0, rowspan=6, sticky="nsew", padx=(0, 18))
         self.pose_list.bind("<<ListboxSelect>>", self.select_pose)
         capture = ttk.Frame(parent); capture.grid(row=1, column=1, columnspan=5, sticky="ew", pady=(0, 6))
-        ttk.Button(capture, text="Record example", command=self.capture_pose).pack(side="left", padx=(0, 12))
+        ttk.Button(capture, text="Calibrate position", command=self.calibrate_position).pack(side="left", padx=(0, 8))
+        ttk.Button(capture, text="Add example", command=self.capture_pose).pack(side="left", padx=(0, 8))
         ttk.Label(capture, textvariable=self.pose_capture_text, style="Dim.TLabel").pack(side="left")
         ttk.Button(capture, text="Undo last", command=self.undo_example).pack(side="right")
-        ttk.Button(capture, text="Replace examples", command=self.replace_examples).pack(side="right", padx=(0, 8))
         form = ttk.Frame(parent); form.grid(row=2, column=1, columnspan=5, sticky="ew")
-        for col, title in enumerate(("2  Name", "Button must be", "Accepted range")):
-            ttk.Label(form, text=title, style="Dim.TLabel").grid(row=0, column=col, sticky="w", padx=(0, 10))
+        ttk.Label(form, text="2  Name", style="Dim.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        ttk.Label(form, textvariable=self.button_label, style="Dim.TLabel").grid(row=0, column=1, sticky="w", padx=(0, 10))
+        ttk.Label(form, text="Accepted range", style="Dim.TLabel").grid(row=0, column=2, sticky="w", padx=(0, 10))
         ttk.Entry(form, textvariable=self.pose_vars["name"], width=22).grid(row=1, column=0, sticky="ew", padx=(0, 10), pady=(3, 7))
-        ttk.Combobox(form, textvariable=self.pose_vars["button"], values=BUTTON_OPTIONS, state="readonly", width=12).grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=(3, 7))
+        self.pose_button_select = ttk.Combobox(form, textvariable=self.pose_vars["button"], values=BUTTON_OPTIONS, state="readonly" if self.button_connected.get() else "disabled", width=12)
+        self.pose_button_select.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=(3, 7))
         tolerance = ttk.Combobox(form, textvariable=self.pose_tolerance, values=(*TOLERANCES, "Custom"), state="readonly", width=16)
         tolerance.grid(row=1, column=2, sticky="ew", pady=(3, 7))
         tolerance.bind("<<ComboboxSelected>>", self.change_tolerance)
@@ -650,25 +666,41 @@ class PulseApp:
             self.pose_capture_text.set("Enter valid angles before saving")
 
     def capture_pose(self):
+        self.begin_training(replace=False)
+
+    def calibrate_position(self):
+        selection = self.pose_list.curselection()
+        if not selection or selection[0] >= len(self.poses):
+            self.pose_notice.set("Select a saved position, such as Down, then calibrate it.")
+            return
+        self.begin_training(replace=True, target=self.poses[selection[0]]["id"])
+
+    def begin_training(self, replace=False, target=None):
         if not self.connected or not self.sample or not self.sample["imu"]:
             self.pose_notice.set("Connect your glove before recording an example.")
             return
         if self.training_phase != "idle":
             self.pose_notice.set("Already recording; hold the position still.")
             return
-        if len(self.pose_examples) >= 100:
+        if not replace and len(self.pose_examples) >= 100:
             self.pose_notice.set("This position already has 100 examples.")
             return
         self.training_generation += 1
         generation = self.training_generation
         self.training_phase = "countdown"
+        self.training_replaces = replace
+        self.training_target = target
         self.training_samples = []
+        if replace:
+            self.pose_notice.set("Hold the selected position still during the recording.")
         self.training_countdown(generation, 3)
 
     def cancel_training(self):
         self.training_generation += 1
         self.training_phase = "idle"
         self.training_samples = []
+        self.training_replaces = False
+        self.training_target = None
 
     def training_countdown(self, generation, seconds):
         if generation != self.training_generation: return
@@ -687,20 +719,34 @@ class PulseApp:
 
     def finish_training(self, generation):
         if generation != self.training_generation: return
+        replace, target = self.training_replaces, self.training_target
         self.training_phase = "idle"
+        self.training_replaces = False
+        self.training_target = None
         try:
             example = summarize_training(self.training_samples)
         except ValueError as e:
             self.show_pose_center()
             self.pose_notice.set(str(e))
             return
+        if replace:
+            selected = self.pose_list.curselection()
+            if not selected or selected[0] >= len(self.poses) or self.poses[selected[0]]["id"] != target:
+                self.show_pose_center()
+                self.pose_notice.set("Selection changed. Select the position and try again.")
+                return
+            self.pose_examples = []
         if self.pose_tolerance.get() == "Custom": self.pose_tolerance.set(DEFAULT_TOLERANCE)
         self.pose_examples.append(example)
         for key, value in captured_bounds(example["roll"], example["pitch"], TOLERANCES[self.pose_tolerance.get()]).items():
             self.pose_vars[key].set(f"{value:.2f}")
         self.pose_captured = True
         self.show_pose_center()
-        self.pose_notice.set("Example added. Record a few variations, then name and save this position.")
+        if replace:
+            if self.save_pose():
+                self.pose_notice.set("Position calibrated and saved. Move away and back to test it.")
+        else:
+            self.pose_notice.set("Example added. Record a few variations, then name and save this position.")
 
     def undo_example(self):
         if self.training_phase != "idle":
@@ -721,13 +767,6 @@ class PulseApp:
             self.pose_captured = False
             self.pose_capture_text.set("No examples yet")
         self.pose_notice.set("Last example removed. Save to apply the change.")
-
-    def replace_examples(self):
-        self.cancel_training()
-        self.pose_examples = []
-        self.pose_captured = False
-        self.pose_capture_text.set("No examples yet")
-        self.pose_notice.set("Record new examples, then save to replace the old ones.")
 
     def change_tolerance(self, _event=None):
         if not self.pose_captured or self.pose_tolerance.get() not in TOLERANCES:
@@ -806,7 +845,7 @@ class PulseApp:
                 raise ValueError("Each position needs its own OSC address.")
         except ValueError as e:
             self.pose_notice.set(str(e))
-            return
+            return False
         if old:
             self.deactivate_pose(old)
             self.poses[selection[0]] = pose
@@ -817,6 +856,7 @@ class PulseApp:
         self.refresh_poses(pose["id"])
         self.pose_notice.set("Position saved. OSC sends 1 on entry and 0 on exit." if saved else "Position active for this session; file could not be saved.")
         if self.connected and self.sample: self.process_sample(self.sample)
+        return saved
 
     def delete_pose(self):
         selection = self.pose_list.curselection()
@@ -866,7 +906,7 @@ class PulseApp:
         self.osc_status.set(f"OSC → {destination[0]}:{destination[1]}" if self.osc_enabled.get() else "OSC is off")
 
     def sync_poses(self, roll, pitch, sample):
-        entered, exited = self.pose_tracker.update(self.poses, roll, pitch, sample["button"], sample["imu"])
+        entered, exited = self.pose_tracker.update(self.poses, roll, pitch, sample["button"], sample["imu"], ignore_button=not self.button_connected.get())
         for pose in self.poses:
             key = pose["id"]
             active = key in self.pose_tracker.active
@@ -888,6 +928,19 @@ class PulseApp:
             self.refresh_poses(selected_id)
         names = [p["name"] for p in self.poses if p["id"] in self.pose_tracker.active]
         self.pose_active_text.set("Active: " + ", ".join(names) if names else "No active position")
+
+    def change_button_connected(self):
+        connected = self.button_connected.get()
+        self.pose_button_select.configure(state="readonly" if connected else "disabled")
+        self.button_label.set("Button must be" if connected else "Button ignored (not connected)")
+        self.button_hint.set("Or hold glove button for 3 seconds" if connected else "Use the on-screen button to set zero")
+        self.button_text.set(("PRESSED" if self.last_button else "RELEASED") if connected else "NOT CONNECTED")
+        try:
+            write_settings(self.preferences_file, {"button_connected": connected})
+        except OSError:
+            self.detail.set("Button setting is active for this session but could not be saved")
+        if self.connected and self.sample:
+            self.process_sample(self.sample)
 
     def connect(self):
         index = self.device_select.current()
@@ -1001,7 +1054,7 @@ class PulseApp:
             self.training_samples.append((roll, pitch))
         self.roll_text.set(f"{roll:+.1f}°" if sample["imu"] else "IMU error")
         self.pitch_text.set(f"{pitch:+.1f}°" if sample["imu"] else "IMU error")
-        self.button_text.set("PRESSED" if sample["button"] else "RELEASED")
+        self.button_text.set(("PRESSED" if sample["button"] else "RELEASED") if self.button_connected.get() else "NOT CONNECTED")
         outputs = {axis: mapped_outputs(angle, self.ranges[axis])
                    for axis, angle in (("roll", roll), ("pitch", pitch))}
         if sample["imu"]:
@@ -1104,7 +1157,7 @@ class PulseApp:
                     self.connected = False
                     self.sample = None
                     self.last_button = False
-                    self.button_text.set("RELEASED")
+                    self.button_text.set("RELEASED" if self.button_connected.get() else "NOT CONNECTED")
                     self.status.set("Disconnected")
                     self.detail.set("Scan and reconnect when ready")
                 elif kind == "error":
