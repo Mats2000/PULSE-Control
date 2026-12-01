@@ -22,6 +22,16 @@ jobs:
           python-version: '3.12'
       - name: Install dependencies
         run: python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
+      - name: Download macOS build wheels
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python -m pip download --only-binary=:all: --platform macosx_11_0_universal2 --python-version 312 --implementation cp --abi cp312 --dest wheels 'pyinstaller>=6,<7'
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: PULSE-mac-build-wheels
+          path: wheels/*
+          if-no-files-found: error
       - name: Build Windows executable
         if: runner.os == 'Windows'
         shell: pwsh
