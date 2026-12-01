@@ -11,3 +11,5 @@ pulse_starters_added.json
 PULSE_Control_Data/
 .DS_Store
 pulse_preferences.json
+pulse_continuous_settings.json
+
