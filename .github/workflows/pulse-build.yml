@@ -1,0 +1,41 @@
+name: Build PULSE desktop
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            label: macOS
+          - os: windows-latest
+            label: Windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
+      - name: Build Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name 'PULSE Control' --collect-all bleak --collect-all rtmidi --collect-submodules mido.backends --hidden-import mido.backends.rtmidi --add-data 'fonts;fonts' --add-data 'sentia_logo.png;.' pulse_continuous.py
+      - name: Build Mac app
+        if: runner.os == 'macOS'
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --name 'PULSE Control' --osx-bundle-identifier com.sentiainstruments.pulsecontrol --collect-all bleak --collect-all rtmidi --collect-submodules mido.backends --hidden-import mido.backends.rtmidi --add-data 'fonts:fonts' --add-data 'sentia_logo.png:.' pulse_continuous.py
+          /usr/libexec/PlistBuddy -c 'Add :NSBluetoothAlwaysUsageDescription string PULSE Control connects to your glove over Bluetooth.' 'dist/PULSE Control.app/Contents/Info.plist'
+          /usr/libexec/PlistBuddy -c 'Add :NSBluetoothPeripheralUsageDescription string PULSE Control connects to your glove over Bluetooth.' 'dist/PULSE Control.app/Contents/Info.plist'
+          codesign --force --deep --sign - 'dist/PULSE Control.app'
+          ditto -c -k --sequesterRsrc --keepParent 'dist/PULSE Control.app' 'dist/PULSE_Control_Mac.zip'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PULSE-${{ matrix.label }}
+          path: ${{ runner.os == 'macOS' && 'dist/PULSE_Control_Mac.zip' || 'dist/PULSE Control.exe' }}
+          if-no-files-found: error
