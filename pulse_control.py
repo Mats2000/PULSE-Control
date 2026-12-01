@@ -244,6 +244,34 @@ def motion_outputs(roll, pitch, reverse_pitch=False):
     return axis(roll), axis(-pitch if reverse_pitch else pitch)
 
 
+DEFAULT_OUTPUT_RANGES = {
+    axis: {"osc_min": 0.0, "osc_max": 100.0, "midi_min": 0, "midi_max": 127}
+    for axis in ("roll", "pitch")
+}
+OUTPUT_RANGE_FIELDS = ("osc_min", "osc_max", "midi_min", "midi_max")
+
+
+def validate_output_ranges(values):
+    result = {}
+    for axis in ("roll", "pitch"):
+        try:
+            numbers = {key: float(values[axis][key]) for key in OUTPUT_RANGE_FIELDS}
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"{axis.title()}: enter a number in every field.") from None
+        if not all(math.isfinite(v) and abs(v) <= 1e9 for v in numbers.values()):
+            raise ValueError(f"{axis.title()}: values must be finite and at most 1 billion.")
+        for key in ("midi_min", "midi_max"):
+            if not 0 <= numbers[key] <= 127 or not numbers[key].is_integer():
+                raise ValueError(f"{axis.title()}: MIDI values must be whole numbers from 0 to 127.")
+            numbers[key] = int(numbers[key])
+        result[axis] = numbers
+    return result
+
+
+def scale_output(normalized, low, high):
+    return low + (high - low) * normalized / 100.0
+
+
 class PulseApp:
     def __init__(self, root):
         self.root = root
@@ -258,6 +286,14 @@ class PulseApp:
         self.sample = None
         self.calibration_file = settings_path("pulse_calibration.json")
         self.settings_file = settings_path("pulse_continuous_settings.json")
+        self.ranges_file = settings_path("pulse_continuous_ranges.json")
+        self.output_ranges = {axis: values.copy() for axis, values in DEFAULT_OUTPUT_RANGES.items()}
+        try:
+            if self.ranges_file.exists():
+                self.output_ranges = validate_output_ranges(json.loads(self.ranges_file.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            pass
+        self.ranges_window = None
         self.offset_roll = self.offset_pitch = 0.0
         try:
             data = json.loads(self.calibration_file.read_text(encoding="utf-8"))
@@ -372,7 +408,7 @@ class PulseApp:
             else:
                 ttk.Label(live, text="/pulse/button", style="Dim.TLabel").grid(row=3, column=col, sticky="w")
             live.columnconfigure(col, weight=1)
-        ttk.Label(live, text="Roll and pitch: 0–100  ·  Button: 0 or 1", style="Dim.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(9, 0))
+        ttk.Label(live, text="OSC values  ·  Default roll / pitch: 0–100  ·  Button: 0 or 1", style="Dim.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(9, 0))
         ttk.Button(live, text="Set current hand as zero", command=self.zero).grid(row=5, column=0, sticky="w", pady=(12, 0))
         ttk.Label(live, text="Or hold the glove button for 3 seconds", style="Dim.TLabel").grid(row=5, column=1, columnspan=2, sticky="w", pady=(12, 0))
         ttk.Checkbutton(live, text="Reverse pitch direction", variable=self.reverse_pitch, command=self.change_pitch_direction).grid(row=6, column=0, columnspan=2, sticky="w", pady=(10, 0))
@@ -395,6 +431,7 @@ class PulseApp:
         self.midi_select.bind("<<ComboboxSelected>>", lambda _: self.change_midi())
         ttk.Button(outputs, text="Refresh", command=self.refresh_midi).grid(row=3, column=5)
         ttk.Label(outputs, textvariable=self.midi_status, style="Dim.TLabel").grid(row=4, column=1, columnspan=5, sticky="w", pady=(5, 0))
+        ttk.Button(outputs, text="Output ranges…", command=self.open_ranges).grid(row=5, column=1, columnspan=3, sticky="w", pady=(10, 0))
         outputs.columnconfigure(2, weight=1)
 
     def connect(self):
@@ -411,7 +448,7 @@ class PulseApp:
         self.offset_roll, self.offset_pitch = self.sample["roll"], self.sample["pitch"]
         try:
             write_settings(self.calibration_file, {"roll": self.offset_roll, "pitch": self.offset_pitch})
-            self.detail.set("Zero saved — roll and pitch are centered at 50")
+            self.detail.set("Zero saved — hand centered")
         except OSError:
             self.detail.set("Zero set for this session; calibration could not be saved")
         if refresh:
@@ -424,6 +461,44 @@ class PulseApp:
             self.detail.set("Pitch direction is set for this session but could not be saved")
         if self.connected and self.sample:
             self.process_sample(self.sample, check_hold=False)
+
+    def open_ranges(self):
+        if self.ranges_window and self.ranges_window.winfo_exists():
+            self.ranges_window.lift()
+            return
+        win = tk.Toplevel(self.root)
+        self.ranges_window = win
+        win.title("Output ranges")
+        win.configure(bg=INK)
+        panel = ttk.Frame(win, padding=18); panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="Output ranges", style="Title.TLabel").grid(row=0, column=0, columnspan=5, sticky="w")
+        ttk.Label(panel, text="Defaults: OSC 0–100, MIDI 0–127. Reverse endpoints to invert.", style="Dim.TLabel").grid(row=1, column=0, columnspan=5, sticky="w", pady=(4, 12))
+        for col, label in enumerate(("AXIS", "OSC FROM", "OSC TO", "MIDI FROM", "MIDI TO")):
+            ttk.Label(panel, text=label, style="Dim.TLabel").grid(row=2, column=col, sticky="w", padx=(0, 8))
+        edits = {axis: {key: tk.StringVar(value=str(self.output_ranges[axis][key])) for key in OUTPUT_RANGE_FIELDS} for axis in ("roll", "pitch")}
+        for row, axis in enumerate(("roll", "pitch"), start=3):
+            ttk.Label(panel, text=axis.title()).grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
+            for col, key in enumerate(OUTPUT_RANGE_FIELDS, start=1):
+                ttk.Entry(panel, textvariable=edits[axis][key], width=11).grid(row=row, column=col, padx=(0, 8), pady=5)
+        notice = tk.StringVar(value="")
+        ttk.Label(panel, textvariable=notice, style="Dim.TLabel").grid(row=6, column=0, columnspan=5, sticky="w", pady=(8, 0))
+        def apply():
+            try:
+                values = validate_output_ranges({axis: {key: var.get() for key, var in fields.items()} for axis, fields in edits.items()})
+            except ValueError as e:
+                notice.set(str(e))
+                return
+            self.output_ranges = values
+            self.last_cc = (None, None)
+            try:
+                write_settings(self.ranges_file, values)
+            except OSError:
+                notice.set("Ranges applied for this session; could not save.")
+                if self.connected and self.sample: self.process_sample(self.sample, check_hold=False)
+                return
+            if self.connected and self.sample: self.process_sample(self.sample, check_hold=False)
+            win.destroy()
+        ttk.Button(panel, text="Apply", command=apply).grid(row=5, column=0, sticky="w", pady=(10, 0))
 
     def commit_osc_destination(self, _event=None):
         try:
@@ -518,7 +593,10 @@ class PulseApp:
             self.zero(refresh=False)
         roll = (sample["roll"] - self.offset_roll + 180) % 360 - 180
         pitch = sample["pitch"] - self.offset_pitch
-        roll_out, pitch_out = motion_outputs(roll, pitch, self.reverse_pitch.get())
+        roll_fraction, pitch_fraction = motion_outputs(roll, pitch, self.reverse_pitch.get())
+        roll_range, pitch_range = self.output_ranges["roll"], self.output_ranges["pitch"]
+        roll_out = scale_output(roll_fraction, roll_range["osc_min"], roll_range["osc_max"])
+        pitch_out = scale_output(pitch_fraction, pitch_range["osc_min"], pitch_range["osc_max"])
         self.roll_text.set(f"{roll_out:.1f}" if sample["imu"] else "—")
         self.pitch_text.set(f"{pitch_out:.1f}" if sample["imu"] else "—")
         self.roll_degrees.set(f"/pulse/roll  ·  {roll:+.1f}°" if sample["imu"] else "IMU error")
@@ -541,7 +619,8 @@ class PulseApp:
         if self.midi_enabled.get() and self.midi_port:
             try:
                 if sample["imu"]:
-                    values = (round(roll_out * 127 / 100), round(pitch_out * 127 / 100))
+                    values = (round(scale_output(roll_fraction, roll_range["midi_min"], roll_range["midi_max"])),
+                              round(scale_output(pitch_fraction, pitch_range["midi_min"], pitch_range["midi_max"])))
                     for i, value in enumerate(values):
                         if value != self.last_cc[i]:
                             self.midi_port.send(mido.Message("control_change", control=i+1, value=value, channel=0))

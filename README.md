@@ -20,7 +20,7 @@ OSC is enabled by default and sends to `127.0.0.1:9000`. Set your receiver to li
 | `/pulse/pitch` | Float, 0–100 | Center is 50; tilt down toward 0, up toward 100. |
 | `/pulse/button` | Integer, 0 or 1 | Released is 0, pressed is 1. |
 
-By default, each axis maps −90° to 0, 0° to 50, and +90° to 100; values outside that range are clamped. The pitch direction switch reverses its mapping to suit the sensor mounting. OSC sends the button state with each sample. The 3-second calibration hold begins as a normal button press and can therefore send a 1 before calibration completes.
+By default, each axis maps −90° to 0, 0° to 50, and +90° to 100; values outside that range are clamped. The pitch direction switch reverses its mapping to suit the sensor mounting. Use **Output ranges…** to adjust each axis’s OSC and MIDI endpoints independently. Defaults are OSC 0–100 and MIDI 0–127; swapping endpoints reverses that output. Changing an OSC range changes its displayed values and center accordingly. OSC sends the button state with each sample. The 3-second calibration hold begins as a normal button press and can therefore send a 1 before calibration completes.
 
 ## MIDI
 
@@ -43,6 +43,6 @@ Once dependencies are installed, use `Start_PULSE_mac.command` or `Start_PULSE_w
 
 `Build_WINDOWS.bat` is a recipe to build an executable on Windows with Python 3.12 and an internet connection. The Windows executable, Bluetooth, OSC and MIDI have not been verified on Windows. No virtual MIDI driver is included.
 
-Calibration is saved in `pulse_calibration.json`. The source version stores its files alongside the Python script; the Mac test app stores them in the `PULSE_Control_Data` folder next to the app. Windows packaged builds use `%LOCALAPPDATA%\\SENTIA Instruments\\PULSE Control`. Existing saved position and old mapping files are left in place but are not used by this version.
+Calibration is saved in `pulse_calibration.json`. The optional OSC/MIDI endpoints and pitch direction are saved separately. The source version stores its files alongside the Python script; the Mac test app stores them in the `PULSE_Control_Data` folder next to the app. Windows packaged builds use `%LOCALAPPDATA%\\SENTIA Instruments\\PULSE Control`. Existing saved position and old mapping files are left in place but are not used by this version.
 
 The glove firmware is in `firmware/PULSE_Glove/PULSE_Glove.ino`. The button connects D6 to GND using the internal pull-up. Bluetooth is unencrypted in this prototype. Exo 2 and Sora are included under their SIL Open Font Licenses.

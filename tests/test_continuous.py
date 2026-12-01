@@ -23,7 +23,7 @@ if 'pythonosc.udp_client' not in sys.modules:
     sys.modules['pythonosc'] = package; sys.modules['pythonosc.udp_client'] = udp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pulse_control import PulseApp, CalibrationHold, motion_outputs
+from pulse_control import PulseApp, CalibrationHold, motion_outputs, DEFAULT_OUTPUT_RANGES, validate_output_ranges
 
 class Var:
     def __init__(self, value=None): self.value=value
@@ -39,6 +39,7 @@ class ContinuousOutputTests(unittest.TestCase):
     def make_app(self, directory):
         app=PulseApp.__new__(PulseApp)
         app.connected=True; app.sample=None; app.offset_roll=app.offset_pitch=0
+        app.output_ranges={axis: values.copy() for axis, values in DEFAULT_OUTPUT_RANGES.items()}
         app.calibration_file=Path(directory)/'zero.json'; app.calibration_hold=CalibrationHold()
         app.reverse_pitch=Var(False); app.osc_enabled=Var(True); app.osc_target=('127.0.0.1',9000)
         app.osc=None; app.osc_address=None; app.midi_enabled=Var(True); app.midi_port=Port()
@@ -94,5 +95,17 @@ class ContinuousOutputTests(unittest.TestCase):
             self.assertEqual(a.osc.messages,[('/pulse/button',1)])
             a.zero()
             self.assertFalse(a.calibration_file.exists())
+
+    def test_custom_osc_and_midi_ranges_are_independent(self):
+        with tempfile.TemporaryDirectory() as d:
+            a=self.make_app(d)
+            a.output_ranges=validate_output_ranges({
+                'roll': {'osc_min': '-1', 'osc_max': '1', 'midi_min': '20', 'midi_max': '100'},
+                'pitch': {'osc_min': '100', 'osc_max': '0', 'midi_min': '127', 'midi_max': '0'}})
+            a.process_sample({'roll':0,'pitch':-90,'button':False,'imu':True})
+            self.assertEqual(a.osc.messages, [('/pulse/roll',0.0),('/pulse/pitch',100.0),('/pulse/button',0)])
+            self.assertEqual([(m.control,m.value) for m in a.midi_port.messages],[(1,60),(2,127)])
+            with self.assertRaises(ValueError):
+                validate_output_ranges({'roll': {'osc_min': 0, 'osc_max': 100, 'midi_min': 0, 'midi_max': 128}, 'pitch': a.output_ranges['pitch']})
 
 if __name__=='__main__': unittest.main()
