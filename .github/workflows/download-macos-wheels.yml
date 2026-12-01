@@ -1,0 +1,20 @@
+name: Prepare macOS build tools
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  wheels:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download macOS wheels
+        shell: pwsh
+        run: python -m pip download --only-binary=:all: --platform macosx_11_0_universal2 --python-version 312 --implementation cp --abi cp312 --dest wheels 'pyinstaller>=6,<7'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-build-wheels
+          path: wheels/*
+          if-no-files-found: error
